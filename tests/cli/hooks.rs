@@ -56,6 +56,19 @@ fn run_shell_hook_with_env(
     hook_input: &str,
     envs: &[(&str, &str)],
 ) -> Option<serde_json::Value> {
+    run_shell_hook_under(asset_path, args, hook_input, envs, &[])
+}
+
+// Runs the hook below a chain of processes named by `launchers`, outermost
+// first. Each is bash run through a symlink of that name, which is the name
+// `ps` and /proc report for it, and stays the parent of the next.
+fn run_shell_hook_under(
+    asset_path: &str,
+    args: &[&str],
+    hook_input: &str,
+    envs: &[(&str, &str)],
+    launchers: &[&str],
+) -> Option<serde_json::Value> {
     let base = unique_test_dir();
     fs::create_dir_all(&base).unwrap();
     let socket_path = base.join("herdr.sock");
@@ -85,7 +98,32 @@ fn run_shell_hook_with_env(
     });
 
     let hook_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(asset_path);
-    let mut command = Command::new("bash");
+    let bash = String::from_utf8(
+        Command::new("sh")
+            .args(["-c", "command -v bash"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let step = base.join("step.sh");
+    fs::write(&step, "\"$@\"\ntrue\n").unwrap();
+    let mut chain: Vec<PathBuf> = Vec::new();
+    for (i, name) in launchers.iter().enumerate() {
+        let dir = base.join(format!("launcher{i}"));
+        fs::create_dir_all(&dir).unwrap();
+        let link = dir.join(name);
+        std::os::unix::fs::symlink(bash.trim(), &link).unwrap();
+        chain.push(link);
+    }
+    let mut command = Command::new(chain.first().map_or(PathBuf::from("bash"), Clone::clone));
+    if !chain.is_empty() {
+        command.arg(&step);
+        for link in &chain[1..] {
+            command.arg(link).arg(&step);
+        }
+        command.arg("bash");
+    }
     command
         .arg(hook_path)
         .args(args)
@@ -158,6 +196,32 @@ fn claude_hook_reports_session_id_from_stdin() {
     assert_eq!(request["method"], "pane.report_agent_session");
     assert_eq!(request["params"]["agent_session_id"], "claude-session");
     assert!(request["params"].get("state").is_none());
+}
+
+#[test]
+fn claude_hook_ignores_a_claude_run_by_another_claude() {
+    let input = r#"{"hook_event_name":"SessionStart","session_id":"nested-session"}"#;
+    assert!(run_shell_hook_under(
+        "src/integration/assets/claude/herdr-agent-state.sh",
+        &["session"],
+        input,
+        &[],
+        &["claude", "claude"],
+    )
+    .is_none());
+}
+
+#[test]
+fn claude_hook_looks_no_further_than_the_herdr_server() {
+    let request = run_shell_hook_under(
+        "src/integration/assets/claude/herdr-agent-state.sh",
+        &["session"],
+        r#"{"hook_event_name":"SessionStart","session_id":"pane-session"}"#,
+        &[],
+        &["claude", "herdr", "claude"],
+    )
+    .expect("a claude above the herdr server is not the pane's agent");
+    assert_eq!(request["params"]["agent_session_id"], "pane-session");
 }
 
 #[test]

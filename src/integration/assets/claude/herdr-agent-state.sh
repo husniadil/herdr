@@ -3,7 +3,7 @@
 # managed by herdr; reinstalling or updating the integration overwrites this file.
 # add custom hooks beside this file instead of editing it.
 # HERDR_INTEGRATION_ID=claude
-# HERDR_INTEGRATION_VERSION=11
+# HERDR_INTEGRATION_VERSION=12
 
 set -eu
 
@@ -27,6 +27,7 @@ import json
 import os
 import random
 import socket
+import subprocess
 import time
 
 source = "herdr:claude"
@@ -55,6 +56,54 @@ if hook_event_name != "SessionStart":
     raise SystemExit(0)
 is_subagent = bool(hook_input.get("agent_id"))
 if is_subagent:
+    raise SystemExit(0)
+
+
+def parent_and_name(pid):
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            stat = handle.read()
+        name, _, rest = stat.partition("(")[2].rpartition(")")
+        return int(rest.split()[1]), name
+    except OSError:
+        pass
+    out = subprocess.run(
+        ["ps", "-o", "ppid=,comm=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        timeout=1,
+    ).stdout.split(None, 1)
+    return int(out[0]), os.path.basename(out[1].strip())
+
+
+# A claude that an agent ran from its own shell (`claude -p` in a Bash tool)
+# inherits the pane's HERDR_* environment, and its session would replace the
+# pane agent's. The first claude above this hook is the one that fired it. A
+# second one, short of the herdr server that owns the pane, is the pane's
+# agent, so this session is not reported. A process tree that cannot be read
+# reports as before.
+def run_by_another_claude():
+    seen_claude = False
+    pid = os.getppid()
+    for _ in range(64):
+        if pid <= 1:
+            return False
+        ppid, name = parent_and_name(pid)
+        if name.startswith("herdr"):
+            return False
+        if name == "claude":
+            if seen_claude:
+                return True
+            seen_claude = True
+        pid = ppid
+    return False
+
+
+try:
+    nested = run_by_another_claude()
+except Exception:
+    nested = False
+if nested:
     raise SystemExit(0)
 request_id = f"{source}:{int(time.time() * 1000)}:{random.randrange(1_000_000):06d}"
 report_seq = time.time_ns()
