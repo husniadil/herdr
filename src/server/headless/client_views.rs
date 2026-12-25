@@ -179,10 +179,11 @@ impl HeadlessServer {
         self.tab_geometry_controllers.retain(|tab_id, client_id| {
             topology.tab_workspace_ids.contains_key(tab_id) && live_clients.contains(client_id)
         });
-        for client in self
+        let mut orphaned = Vec::new();
+        for (&client_id, client) in self
             .clients
-            .values_mut()
-            .filter(|client| client.is_shell_client())
+            .iter_mut()
+            .filter(|(_, client)| client.is_shell_client())
         {
             let location = client.shell_location.get_or_insert_with(|| {
                 crate::server::clients::ClientShellLocation {
@@ -190,8 +191,43 @@ impl HeadlessServer {
                     active_tab_ids: topology.active_tab_ids.clone(),
                 }
             });
+            if client.client_tag.is_some() && location.focused_workspace_closed(&topology) {
+                orphaned.push(client_id);
+            }
             location.reconcile(&topology);
         }
+        for client_id in orphaned {
+            self.end_client_with_its_workspace(client_id);
+        }
+    }
+
+    fn tagged_client_lost_its_workspace(&self, client_id: u64) -> bool {
+        let topology = self.client_shell_topology();
+        self.clients.get(&client_id).is_some_and(|client| {
+            client.client_tag.is_some()
+                && client
+                    .shell_location
+                    .as_ref()
+                    .is_some_and(|location| location.focused_workspace_closed(&topology))
+        })
+    }
+
+    /// Ends a tagged client whose workspace closed. Its caller put it on that
+    /// workspace, so moved onto a neighbour it would type there whatever its user was
+    /// still typing. An untagged client moves on, as a person's own client does.
+    fn end_client_with_its_workspace(&mut self, client_id: u64) {
+        // The neighbour it was reconciled onto never gained its focus, so it must not
+        // be told it lost it.
+        if let Some(client) = self.clients.get_mut(&client_id) {
+            client.outer_terminal_focus = None;
+        }
+        self.send_to_client(
+            client_id,
+            ServerMessage::ServerShutdown {
+                reason: Some(crate::protocol::WORKSPACE_CLOSED_REASON.to_owned()),
+            },
+        );
+        self.remove_client_and_resize_if_needed(client_id);
     }
 
     /// Moves every untagged shell client onto the server's focus. A client started
@@ -960,7 +996,11 @@ impl HeadlessServer {
         let popup_before = self.app.state.popup_pane.is_some();
         let popup_owner = self.shell_tab_id_for_client(client_id);
         let changed = self.handle_api_request_with_shutdown_check_inner(msg, false, true);
-        self.focus_shell_client_on_default_target(client_id);
+        // A tagged client whose own request closed its workspace is left on it, for the
+        // reconcile below to end. Moved here, it would look like any client still at home.
+        if !(reconcile && self.tagged_client_lost_its_workspace(client_id)) {
+            self.focus_shell_client_on_default_target(client_id);
+        }
         if !popup_before && self.app.state.popup_pane.is_some() {
             self.popup_owner_tab_id = popup_owner;
         }

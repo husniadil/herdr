@@ -386,15 +386,15 @@ fn run_client_with_mode(
         rt.shutdown_timeout(Duration::from_millis(100));
         crate::logging::shutdown("client");
 
-        let detached = matches!(
+        let ended_cleanly = matches!(
             &err,
             ClientError::ServerShutdown {
                 reason: Some(reason)
-            } if reason == "detached"
+            } if reason == "detached" || reason == crate::protocol::WORKSPACE_CLOSED_REASON
         );
         let connection_lost_during_terminal_hangup =
             terminal_restore_failed && matches!(&err, ClientError::ConnectionLost(_));
-        if detached || connection_lost_during_terminal_hangup {
+        if ended_cleanly || connection_lost_during_terminal_hangup {
             return Ok(());
         }
 
@@ -1798,7 +1798,11 @@ async fn run_client_loop(
                         unreachable!("retirements are handled before presentation gating")
                     }
                     ServerMessage::ServerShutdown { reason } => {
-                        if !federated && endpoint_id.is_local() {
+                        // With saved machines a lost Local is dialled again, and would come
+                        // back on another workspace than the one that closed.
+                        let workspace_closed =
+                            reason.as_deref() == Some(crate::protocol::WORKSPACE_CLOSED_REASON);
+                        if (!federated || workspace_closed) && endpoint_id.is_local() {
                             return Err(ClientError::ServerShutdown { reason });
                         }
                         write_stream.fail(

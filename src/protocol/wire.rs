@@ -1376,6 +1376,9 @@ pub struct SemanticNotification {
     pub position: Option<crate::config::ToastHerdrPosition>,
 }
 
+/// The `ServerShutdown` reason a tagged client gets when the workspace it shows closed.
+pub(crate) const WORKSPACE_CLOSED_REASON: &str = "workspace closed";
+
 /// Messages sent from the server to the client over the client protocol socket.
 ///
 /// Variant order is frozen for endpoint generation 1. Add compatible endpoint

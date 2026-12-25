@@ -106,6 +106,13 @@ impl ClientShellLocation {
         self.active_tab_ids.insert(workspace_id, tab_id);
     }
 
+    /// Whether the workspace this view shows is gone.
+    pub(crate) fn focused_workspace_closed(&self, topology: &ClientShellTopology) -> bool {
+        self.focused_workspace_id
+            .as_ref()
+            .is_some_and(|workspace_id| !topology.active_tab_ids.contains_key(workspace_id))
+    }
+
     pub(crate) fn reconcile(&mut self, topology: &ClientShellTopology) {
         self.active_tab_ids.retain(|workspace_id, tab_id| {
             topology.active_tab_ids.contains_key(workspace_id)
