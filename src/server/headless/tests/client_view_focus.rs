@@ -866,3 +866,44 @@ async fn view_wait_ends_when_the_client_disconnects() {
     assert_eq!(response["error"]["code"], "client_not_found", "{response}");
     shutdown_test_runtimes(&mut server);
 }
+
+/// The reason a client was told the connection ended with, if it was.
+fn shutdown_reason(control: &std::sync::mpsc::Receiver<Vec<u8>>) -> Option<Option<String>> {
+    while let Ok(bytes) = control.recv_timeout(Duration::from_millis(200)) {
+        if let ServerMessage::ServerShutdown { reason } = read_server_message(bytes) {
+            return Some(reason);
+        }
+    }
+    None
+}
+
+#[tokio::test]
+async fn a_tagged_client_ends_with_its_workspace_and_an_untagged_one_moves_on() {
+    let (mut server, workspace_ids, tab_ids) = two_workspace_server();
+    let elsewhere =
+        connect_shell_with_view(&mut server, 7, Some(&workspace_ids[0]), Some("elsewhere"));
+    let tagged = connect_shell_with_view(&mut server, 8, Some(&workspace_ids[1]), Some("b"));
+    let untagged = connect_shell_with_view(&mut server, 9, Some(&workspace_ids[1]), None);
+
+    let answer = call_api(
+        &mut server,
+        api::schema::Method::WorkspaceClose(api::schema::WorkspaceCloseParams {
+            workspace_id: workspace_ids[1].clone(),
+            close_group: false,
+        }),
+    );
+    assert!(answer.get("error").is_none(), "{answer}");
+
+    assert_eq!(
+        shutdown_reason(&tagged),
+        Some(Some(crate::protocol::WORKSPACE_CLOSED_REASON.to_owned()))
+    );
+    assert!(!server.clients.contains_key(&8));
+    assert_eq!(shutdown_reason(&elsewhere), None);
+    assert!(server.clients.contains_key(&7));
+    assert_eq!(shutdown_reason(&untagged), None);
+    assert_eq!(
+        server.shell_tab_id_for_client(9).as_deref(),
+        Some(tab_ids[0].as_str())
+    );
+}

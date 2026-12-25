@@ -50,6 +50,9 @@ impl std::fmt::Display for ClientError {
                             )?;
                         }
                     }
+                    Some(protocol::WORKSPACE_CLOSED_REASON) => {
+                        write!(f, "session ended: its workspace closed")?;
+                    }
                     _ => {
                         write!(f, "server shut down")?;
                         if let Some(reason) = reason {

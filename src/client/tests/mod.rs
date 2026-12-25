@@ -654,6 +654,14 @@ fn client_error_display_server_shutdown_no_reason() {
 }
 
 #[test]
+fn client_error_display_workspace_closed_is_not_a_server_shutdown() {
+    let err = ClientError::ServerShutdown {
+        reason: Some(crate::protocol::WORKSPACE_CLOSED_REASON.into()),
+    };
+    assert_eq!(err.to_string(), "session ended: its workspace closed");
+}
+
+#[test]
 fn client_error_display_detached_default_session_reattach_hint() {
     let _guard = env_lock().lock().unwrap();
     let _env = EnvVarsRemovedGuard::new(&[

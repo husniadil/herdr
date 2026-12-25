@@ -179,10 +179,11 @@ impl HeadlessServer {
         self.tab_geometry_controllers.retain(|tab_id, client_id| {
             topology.tab_workspace_ids.contains_key(tab_id) && live_clients.contains(client_id)
         });
-        for client in self
+        let mut orphaned = Vec::new();
+        for (&client_id, client) in self
             .clients
-            .values_mut()
-            .filter(|client| client.is_shell_client())
+            .iter_mut()
+            .filter(|(_, client)| client.is_shell_client())
         {
             let location = client.shell_location.get_or_insert_with(|| {
                 crate::server::clients::ClientShellLocation {
@@ -190,8 +191,32 @@ impl HeadlessServer {
                     active_tab_ids: topology.active_tab_ids.clone(),
                 }
             });
+            if client.client_tag.is_some() && location.focused_workspace_closed(&topology) {
+                orphaned.push(client_id);
+            }
             location.reconcile(&topology);
         }
+        for client_id in orphaned {
+            self.end_client_with_its_workspace(client_id);
+        }
+    }
+
+    /// Ends a tagged client whose workspace closed. Its caller put it on that
+    /// workspace, so moved onto a neighbour it would type there whatever its user was
+    /// still typing. An untagged client moves on, as a person's own client does.
+    fn end_client_with_its_workspace(&mut self, client_id: u64) {
+        // The neighbour it was reconciled onto never gained its focus, so it must not
+        // be told it lost it.
+        if let Some(client) = self.clients.get_mut(&client_id) {
+            client.outer_terminal_focus = None;
+        }
+        self.send_to_client(
+            client_id,
+            ServerMessage::ServerShutdown {
+                reason: Some(crate::protocol::WORKSPACE_CLOSED_REASON.to_owned()),
+            },
+        );
+        self.remove_client_and_resize_if_needed(client_id);
     }
 
     /// Moves every untagged shell client onto the server's focus. A client started

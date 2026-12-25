@@ -386,15 +386,15 @@ fn run_client_with_mode(
         rt.shutdown_timeout(Duration::from_millis(100));
         crate::logging::shutdown("client");
 
-        let detached = matches!(
+        let ended_cleanly = matches!(
             &err,
             ClientError::ServerShutdown {
                 reason: Some(reason)
-            } if reason == "detached"
+            } if reason == "detached" || reason == crate::protocol::WORKSPACE_CLOSED_REASON
         );
         let connection_lost_during_terminal_hangup =
             terminal_restore_failed && matches!(&err, ClientError::ConnectionLost(_));
-        if detached || connection_lost_during_terminal_hangup {
+        if ended_cleanly || connection_lost_during_terminal_hangup {
             return Ok(());
         }
 
