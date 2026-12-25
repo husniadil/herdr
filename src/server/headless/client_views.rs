@@ -201,6 +201,17 @@ impl HeadlessServer {
         }
     }
 
+    fn tagged_client_lost_its_workspace(&self, client_id: u64) -> bool {
+        let topology = self.client_shell_topology();
+        self.clients.get(&client_id).is_some_and(|client| {
+            client.client_tag.is_some()
+                && client
+                    .shell_location
+                    .as_ref()
+                    .is_some_and(|location| location.focused_workspace_closed(&topology))
+        })
+    }
+
     /// Ends a tagged client whose workspace closed. Its caller put it on that
     /// workspace, so moved onto a neighbour it would type there whatever its user was
     /// still typing. An untagged client moves on, as a person's own client does.
@@ -985,7 +996,11 @@ impl HeadlessServer {
         let popup_before = self.app.state.popup_pane.is_some();
         let popup_owner = self.shell_tab_id_for_client(client_id);
         let changed = self.handle_api_request_with_shutdown_check_inner(msg, false, true);
-        self.focus_shell_client_on_default_target(client_id);
+        // A tagged client whose own request closed its workspace is left on it, for the
+        // reconcile below to end. Moved here, it would look like any client still at home.
+        if !(reconcile && self.tagged_client_lost_its_workspace(client_id)) {
+            self.focus_shell_client_on_default_target(client_id);
+        }
         if !popup_before && self.app.state.popup_pane.is_some() {
             self.popup_owner_tab_id = popup_owner;
         }

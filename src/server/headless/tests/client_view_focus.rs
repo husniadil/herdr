@@ -907,3 +907,39 @@ async fn a_tagged_client_ends_with_its_workspace_and_an_untagged_one_moves_on() 
         Some(tab_ids[0].as_str())
     );
 }
+
+#[tokio::test]
+async fn a_tagged_client_that_closes_its_own_workspace_ends_too() {
+    let (mut server, workspace_ids, tab_ids) = two_workspace_server();
+    let tagged = connect_shell_with_view(&mut server, 8, Some(&workspace_ids[1]), Some("b"));
+    let untagged = connect_shell_with_view(&mut server, 9, Some(&workspace_ids[1]), None);
+
+    let (respond_to, response_rx) = std::sync::mpsc::channel();
+    server.handle_client_shell_api_request(
+        8,
+        crate::api::ApiRequestMessage {
+            request: api::schema::Request {
+                id: "test.own.close".into(),
+                method: api::schema::Method::WorkspaceClose(api::schema::WorkspaceCloseParams {
+                    workspace_id: workspace_ids[1].clone(),
+                    close_group: false,
+                }),
+            },
+            respond_to,
+            response_write_complete: None,
+        },
+    );
+    let answer = response_rx.recv().expect("api response");
+    assert!(!answer.contains("\"error\""), "{answer}");
+
+    assert_eq!(
+        shutdown_reason(&tagged),
+        Some(Some(crate::protocol::WORKSPACE_CLOSED_REASON.to_owned()))
+    );
+    assert!(!server.clients.contains_key(&8));
+    assert_eq!(shutdown_reason(&untagged), None);
+    assert_eq!(
+        server.shell_tab_id_for_client(9).as_deref(),
+        Some(tab_ids[0].as_str())
+    );
+}
