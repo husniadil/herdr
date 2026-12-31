@@ -1028,6 +1028,48 @@ impl Terminal {
         }
     }
 
+    /// Sets the foreground a pane has while its program has set none. `None`
+    /// clears it.
+    pub fn set_default_foreground(&mut self, color: Option<RgbColor>) -> Result<(), Error> {
+        self.set_default_color(
+            ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND,
+            color,
+        )
+    }
+
+    /// Sets the background a pane has while its program has set none. `None`
+    /// clears it.
+    pub fn set_default_background(&mut self, color: Option<RgbColor>) -> Result<(), Error> {
+        self.set_default_color(
+            ffi::GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
+            color,
+        )
+    }
+
+    fn set_default_color(
+        &mut self,
+        option: ffi::GhosttyTerminalOption,
+        color: Option<RgbColor>,
+    ) -> Result<(), Error> {
+        let color = color.map(|color| ffi::GhosttyColorRgb {
+            r: color.r,
+            g: color.g,
+            b: color.b,
+        });
+        // SAFETY: self.raw is a live terminal handle, and the pointer is null or
+        // a color that outlives the call, which copies it.
+        unsafe {
+            ffi::ghostty_terminal_set(
+                self.raw,
+                option,
+                color.as_ref().map_or(ptr::null(), |color| {
+                    (color as *const ffi::GhosttyColorRgb).cast()
+                }),
+            )
+            .into_result()
+        }
+    }
+
     pub fn default_palette(&self) -> Result<[RgbColor; 256], Error> {
         let mut out = [ffi::GhosttyColorRgb::default(); 256];
         // SAFETY: self.raw is a live terminal handle, and out is exactly the
