@@ -3360,6 +3360,14 @@ unsafe extern "C" {
     ) -> GhosttyResult;
 }
 unsafe extern "C" {
+    #[doc = " Write VT-encoded data through a parser of its own.\n\n The data takes effect on the terminal at once, whatever sequence the stream\n behind ghostty_terminal_vt_write() is in the middle of, and that sequence\n goes on unchanged. Callbacks set on the terminal are not called.\n\n @param terminal The terminal handle (may be NULL, in which case this is a no-op)\n @param data Pointer to the data to write\n @param len Length of the data in bytes\n\n @ingroup terminal"]
+    pub fn ghostty_terminal_vt_write_isolated(
+        terminal: GhosttyTerminal,
+        data: *const u8,
+        len: usize,
+    );
+}
+unsafe extern "C" {
     #[doc = " Write the terminal's replay-safe VT continuation to a callback writer.\n\n The continuation is the exact byte suffix needed to reconstruct unfinished\n VT parser or UTF-8 decoder state in an equivalent terminal. It is empty\n when the stream is at ground. The callback is invoked synchronously and\n may be called more than once. It must not call terminal APIs with the same\n terminal handle.\n\n Continuation tracking must have been enabled by setting\n GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES to a nonzero value before the\n input that produced the continuation was written.\n\n The caller must serialize this operation with both VT write functions and\n all other access to the same terminal.\n\n @param terminal Terminal to read from (must not be NULL)\n @param writer Destination writer whose write callback must not be NULL\n @return GHOSTTY_SUCCESS on success, GHOSTTY_IO_ERROR if the callback rejects\n         a write, GHOSTTY_LIMIT_EXCEEDED if output accounting overflows, or\n         GHOSTTY_INVALID_VALUE if an argument is invalid, tracking is\n         disabled, or the current continuation is unavailable\n\n @ingroup terminal"]
     pub fn ghostty_terminal_continuation_write(
         terminal: GhosttyTerminal,

@@ -2167,6 +2167,23 @@ GHOSTTY_API GhosttyResult ghostty_terminal_vt_write_until_ground(
     size_t* out_consumed);
 
 /**
+ * Write VT-encoded data through a parser of its own.
+ *
+ * The data takes effect on the terminal at once, whatever sequence the stream
+ * behind ghostty_terminal_vt_write() is in the middle of, and that sequence
+ * goes on unchanged. Callbacks set on the terminal are not called.
+ *
+ * @param terminal The terminal handle (may be NULL, in which case this is a no-op)
+ * @param data Pointer to the data to write
+ * @param len Length of the data in bytes
+ *
+ * @ingroup terminal
+ */
+GHOSTTY_API void ghostty_terminal_vt_write_isolated(GhosttyTerminal terminal,
+                                                    const uint8_t* data,
+                                                    size_t len);
+
+/**
  * Write the terminal's replay-safe VT continuation to a callback writer.
  *
  * The continuation is the exact byte suffix needed to reconstruct unfinished

@@ -977,6 +977,15 @@ impl Terminal {
         }
     }
 
+    /// Writes through a parser of its own. The program's output goes through
+    /// `write`, and may stop in the middle of a sequence between two reads.
+    pub fn write_isolated(&mut self, bytes: &[u8]) {
+        // SAFETY: self.raw is a live terminal handle for self's lifetime.
+        unsafe {
+            ffi::ghostty_terminal_vt_write_isolated(self.raw, bytes.as_ptr(), bytes.len());
+        }
+    }
+
     pub fn compression_activity(&self) -> Result<u64, Error> {
         let mut activity = 0;
         // SAFETY: self.raw is a live terminal handle and activity is a valid out pointer.

@@ -272,3 +272,43 @@ verification:
 (cd vendor/libghostty-vt && zig build test-lib-vt -Dtest-filter='cursorAbsolute keeps the hyperlink when style migration splits the page')
 just maintenance-test
 ```
+
+## 0009 write VT data through a parser of its own
+
+status: active
+
+patch: `vendor/patches/libghostty-vt/0009-isolated-vt-write.patch`
+
+herdr issue: none
+
+upstream discussion: not opened
+
+upstream pr: not opened
+
+vendored base: `44f2a44df7e8c4a0c6df3f7d872ef3d7ead88e51`
+
+local files:
+
+- `vendor/libghostty-vt/include/ghostty/vt/terminal.h`
+- `vendor/libghostty-vt/src/lib_vt.zig`
+- `vendor/libghostty-vt/src/terminal/c/main.zig`
+- `vendor/libghostty-vt/src/terminal/c/terminal.zig`
+
+reason: When a resize leaves a pane blank, Herdr writes the pane's recent text
+back. The program may be in the middle of a sequence then, such as a Kitty image
+upload, and an escape written into its stream ends that sequence, so the rest of
+the image was printed as base64. The new C function writes through a fresh
+stream on the same terminal and leaves the persistent one alone. Waiting for the
+program's stream to reach ground would write the text after the sequence, and a
+sequence that clears the screen would then be followed by the text it cleared.
+
+remove when: the vendored C API can write VT data without going through the
+persistent stream, and Herdr passes the checks below using it without this patch.
+
+verification:
+
+```sh
+just test-one resize_
+just maintenance-test
+just check
+```

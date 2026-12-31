@@ -1,0 +1,76 @@
+diff --git a/vendor/libghostty-vt/include/ghostty/vt/terminal.h b/vendor/libghostty-vt/include/ghostty/vt/terminal.h
+index 6404af53..0bf4dba7 100644
+--- a/vendor/libghostty-vt/include/ghostty/vt/terminal.h
++++ b/vendor/libghostty-vt/include/ghostty/vt/terminal.h
+@@ -2166,6 +2166,23 @@ GHOSTTY_API GhosttyResult ghostty_terminal_vt_write_until_ground(
+     size_t len,
+     size_t* out_consumed);
+ 
++/**
++ * Write VT-encoded data through a parser of its own.
++ *
++ * The data takes effect on the terminal at once, whatever sequence the stream
++ * behind ghostty_terminal_vt_write() is in the middle of, and that sequence
++ * goes on unchanged. Callbacks set on the terminal are not called.
++ *
++ * @param terminal The terminal handle (may be NULL, in which case this is a no-op)
++ * @param data Pointer to the data to write
++ * @param len Length of the data in bytes
++ *
++ * @ingroup terminal
++ */
++GHOSTTY_API void ghostty_terminal_vt_write_isolated(GhosttyTerminal terminal,
++                                                    const uint8_t* data,
++                                                    size_t len);
++
+ /**
+  * Write the terminal's replay-safe VT continuation to a callback writer.
+  *
+diff --git a/vendor/libghostty-vt/src/lib_vt.zig b/vendor/libghostty-vt/src/lib_vt.zig
+index 05bc0baa..57947f15 100644
+--- a/vendor/libghostty-vt/src/lib_vt.zig
++++ b/vendor/libghostty-vt/src/lib_vt.zig
+@@ -322,6 +322,7 @@ comptime {
+         @export(&c.terminal_set, .{ .name = "ghostty_terminal_set" });
+         @export(&c.terminal_vt_write, .{ .name = "ghostty_terminal_vt_write" });
+         @export(&c.terminal_vt_write_until_ground, .{ .name = "ghostty_terminal_vt_write_until_ground" });
++        @export(&c.terminal_vt_write_isolated, .{ .name = "ghostty_terminal_vt_write_isolated" });
+         @export(&c.terminal_scroll_viewport, .{ .name = "ghostty_terminal_scroll_viewport" });
+         @export(&c.terminal_compression_activity, .{ .name = "ghostty_terminal_compression_activity" });
+         @export(&c.terminal_compress, .{ .name = "ghostty_terminal_compress" });
+diff --git a/vendor/libghostty-vt/src/terminal/c/main.zig b/vendor/libghostty-vt/src/terminal/c/main.zig
+index 5ac299ab..cc9e2f4b 100644
+--- a/vendor/libghostty-vt/src/terminal/c/main.zig
++++ b/vendor/libghostty-vt/src/terminal/c/main.zig
+@@ -188,6 +188,7 @@ pub const terminal_resize = terminal.resize;
+ pub const terminal_set = terminal.set;
+ pub const terminal_vt_write = terminal.vt_write;
+ pub const terminal_vt_write_until_ground = terminal.vt_write_until_ground;
++pub const terminal_vt_write_isolated = terminal.vt_write_isolated;
+ pub const terminal_scroll_viewport = terminal.scroll_viewport;
+ pub const terminal_compression_activity = terminal.compression_activity;
+ pub const terminal_compress = terminal.compress;
+diff --git a/vendor/libghostty-vt/src/terminal/c/terminal.zig b/vendor/libghostty-vt/src/terminal/c/terminal.zig
+index e825183e..dff4971a 100644
+--- a/vendor/libghostty-vt/src/terminal/c/terminal.zig
++++ b/vendor/libghostty-vt/src/terminal/c/terminal.zig
+@@ -870,6 +870,19 @@ pub fn vt_write(
+     wrapper.stream.nextSlice(ptr[0..len]);
+ }
+ 
++/// Write through a parser of its own, so a sequence the persistent stream is
++/// in the middle of goes on unchanged.
++pub fn vt_write_isolated(
++    terminal_: Terminal,
++    ptr: [*]const u8,
++    len: usize,
++) callconv(lib.calling_conv) void {
++    const wrapper = terminal_ orelse return;
++    var stream = wrapper.terminal.vtStream();
++    defer stream.deinit();
++    stream.nextSlice(ptr[0..len]);
++}
++
+ pub fn vt_write_until_ground(
+     terminal_: Terminal,
+     ptr_: ?[*]const u8,
