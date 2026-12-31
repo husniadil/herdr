@@ -33,7 +33,7 @@ use super::{
     kitty_keyboard::KittyKeyboardTracker,
     osc::{
         current_transient_default_color_owner, parse_reported_cwd,
-        restore_host_terminal_theme_if_needed, write_host_terminal_theme_selective,
+        restore_host_terminal_theme_if_needed, set_host_terminal_theme_selective,
         AgentOscStateTracker, DefaultColorEvent, DefaultColorEventTracker, DefaultColorOscTracker,
         DefaultColorQuery, DefaultColorTrackedEvent, OscDebugTracker,
     },
@@ -1239,7 +1239,7 @@ impl GhosttyPaneTerminal {
                 debug!(err = %err, "failed to apply host terminal palette");
             }
 
-            write_host_terminal_theme_selective(
+            set_host_terminal_theme_selective(
                 &mut core.terminal,
                 theme,
                 foreground_unowned,
@@ -3496,7 +3496,7 @@ fn host_theme_color_to_ghostty(color: crate::terminal_theme::RgbColor) -> crate:
 }
 
 fn apply_cached_host_default_color(core: &mut GhosttyPaneCore, query: DefaultColorQuery) {
-    write_host_terminal_theme_selective(
+    set_host_terminal_theme_selective(
         &mut core.terminal,
         core.host_terminal_theme,
         matches!(query, DefaultColorQuery::Foreground),

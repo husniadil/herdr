@@ -127,17 +127,6 @@ pub fn parse_palette_color_response(sequence: &str) -> Option<(u8, RgbColor)> {
     Some((index.parse().ok()?, parse_rgb_color(value)?))
 }
 
-pub fn osc_set_default_color_sequence(kind: DefaultColorKind, color: RgbColor) -> String {
-    let command = match kind {
-        DefaultColorKind::Foreground => 10,
-        DefaultColorKind::Background => 11,
-    };
-    format!(
-        "\x1b]{command};rgb:{:02x}/{:02x}/{:02x}\x1b\\",
-        color.r, color.g, color.b
-    )
-}
-
 pub fn osc_reset_default_color_sequence(kind: DefaultColorKind) -> &'static str {
     match kind {
         DefaultColorKind::Foreground => "\x1b]110\x1b\\",

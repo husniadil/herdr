@@ -768,28 +768,28 @@ pub(super) fn should_restore_host_terminal_theme(
         && foreground_job_is_shell(foreground_job, shell_pid)
 }
 
-pub(super) fn write_host_terminal_theme(
+pub(super) fn set_host_terminal_theme(
     terminal: &mut crate::ghostty::Terminal,
     theme: crate::terminal_theme::TerminalTheme,
 ) {
-    write_host_terminal_theme_selective(terminal, theme, true, true);
+    set_host_terminal_theme_selective(terminal, theme, true, true);
 }
 
-pub(super) fn write_host_terminal_theme_selective(
+pub(super) fn set_host_terminal_theme_selective(
     terminal: &mut crate::ghostty::Terminal,
     theme: crate::terminal_theme::TerminalTheme,
     foreground: bool,
     background: bool,
 ) {
     if foreground {
-        write_host_default_color(
+        set_host_default_color(
             terminal,
             crate::terminal_theme::DefaultColorKind::Foreground,
             theme.foreground,
         );
     }
     if background {
-        write_host_default_color(
+        set_host_default_color(
             terminal,
             crate::terminal_theme::DefaultColorKind::Background,
             theme.background,
@@ -797,17 +797,31 @@ pub(super) fn write_host_terminal_theme_selective(
     }
 }
 
-fn write_host_default_color(
+// Set as the terminal's own default rather than written as OSC 10/11. The
+// terminal has one parser, and it may be inside a sequence the program is still
+// sending. An escape there ends that sequence, and the rest of an image upload
+// was printed on the pane as base64.
+fn set_host_default_color(
     terminal: &mut crate::ghostty::Terminal,
     kind: crate::terminal_theme::DefaultColorKind,
     color: Option<crate::terminal_theme::RgbColor>,
 ) {
-    let sequence = if let Some(color) = color {
-        crate::terminal_theme::osc_set_default_color_sequence(kind, color)
-    } else {
-        crate::terminal_theme::osc_reset_default_color_sequence(kind).to_string()
+    let color = color.map(|color| crate::ghostty::RgbColor {
+        r: color.r,
+        g: color.g,
+        b: color.b,
+    });
+    let set = match kind {
+        crate::terminal_theme::DefaultColorKind::Foreground => {
+            terminal.set_default_foreground(color)
+        }
+        crate::terminal_theme::DefaultColorKind::Background => {
+            terminal.set_default_background(color)
+        }
     };
-    terminal.write(sequence.as_bytes());
+    if let Err(err) = set {
+        debug!(err = %err, ?kind, "failed to apply host default color");
+    }
 }
 
 pub(super) fn restore_host_terminal_theme_if_needed(
@@ -831,7 +845,16 @@ pub(super) fn restore_host_terminal_theme_if_needed(
     core.transient_default_color_owner_pgid = None;
     core.child_default_foreground_changed = false;
     core.child_default_background_changed = false;
-    write_host_terminal_theme(&mut core.terminal, core.host_terminal_theme);
+    // Only the stream can take back a color the program set, and the program
+    // that was writing to it is gone.
+    for kind in [
+        crate::terminal_theme::DefaultColorKind::Foreground,
+        crate::terminal_theme::DefaultColorKind::Background,
+    ] {
+        core.terminal
+            .write(crate::terminal_theme::osc_reset_default_color_sequence(kind).as_bytes());
+    }
+    set_host_terminal_theme(&mut core.terminal, core.host_terminal_theme);
     info!(
         pane = pane_id.raw(),
         owner_pgid, "restored host terminal default colors after transient override"
