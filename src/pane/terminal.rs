@@ -1743,7 +1743,10 @@ impl GhosttyPaneTerminal {
             if bottom_is_blank {
                 if let Some(ansi) = replay_ansi.as_deref() {
                     core.terminal.scroll_viewport_bottom();
-                    core.terminal.write(ansi.as_bytes());
+                    // The program may be in the middle of a sequence. Written
+                    // into its stream, this ended an image upload, and the rest
+                    // of the image was printed on the pane as base64.
+                    core.terminal.write_isolated(ansi.as_bytes());
                 }
             }
             #[cfg(windows)]
@@ -6067,6 +6070,92 @@ mod tests {
                 pane.detection_text().contains("END"),
                 "bottom detection should remain independent from the scrolled viewport after resize"
             );
+        }
+    }
+
+    // Text at the top and the cursor on the last row: shrinking scrolls the text
+    // away and leaves the screen blank, which is what the recovery is for. The
+    // text has a color, so the recovery writes escapes.
+    fn pane_a_shrink_leaves_blank() -> (GhosttyPaneTerminal, mpsc::Sender<Bytes>) {
+        let (tx, _rx) = mpsc::channel(4);
+        let mut terminal = crate::ghostty::Terminal::new(40, 10, 10_000).unwrap();
+        terminal.enable_kitty_graphics().unwrap();
+        terminal.write(b"\x1b[32mphoto.png\x1b[m\x1b[10;1H");
+        let pane = GhosttyPaneTerminal::new(terminal, tx.clone()).unwrap();
+        (pane, tx)
+    }
+
+    #[test]
+    fn resize_recovery_restores_text_a_shrink_scrolled_away() {
+        let (pane, _tx) = pane_a_shrink_leaves_blank();
+
+        pane.resize(3, 40, 8, 16);
+
+        assert!(pane.detection_text().contains("photo.png"));
+    }
+
+    #[test]
+    fn resize_during_an_image_upload_keeps_the_image_and_the_text() {
+        let (pane, tx) = pane_a_shrink_leaves_blank();
+        let pane_id = PaneId::from_raw(1);
+
+        // A 2x2 RGB image, cut in the middle of its base64.
+        pane.process_pty_bytes(pane_id, 0, b"\x1b_Ga=t,f=24,s=2,v=2,i=7;AAAAAAAA", &tx);
+        pane.resize(3, 40, 8, 16);
+        let result = pane.process_pty_bytes(pane_id, 0, b"AAAAAAAA\x1b\\ done", &tx);
+
+        assert_eq!(
+            result.terminal_responses,
+            vec![Bytes::from_static(b"\x1b_Gi=7;OK\x1b\\")]
+        );
+        let text = pane.detection_text();
+        assert!(text.contains("photo.png"), "{text:?}");
+        assert!(text.contains("done"), "{text:?}");
+        assert!(!text.contains("AAAA"), "{text:?}");
+    }
+
+    #[test]
+    fn resize_during_a_clear_leaves_the_screen_cleared() {
+        let (pane, tx) = pane_a_shrink_leaves_blank();
+        let pane_id = PaneId::from_raw(1);
+
+        pane.process_pty_bytes(pane_id, 0, b"\x1b[2", &tx);
+        pane.resize(3, 40, 8, 16);
+        assert!(pane.detection_text().contains("photo.png"));
+        pane.process_pty_bytes(pane_id, 0, b"J\x1b[Hdone", &tx);
+
+        assert_eq!(pane.detection_text().trim(), "done");
+    }
+
+    #[test]
+    fn resize_leaves_a_sequence_in_progress_whole() {
+        // A title, a device query, a character and an image, each cut where a
+        // read of the PTY may end. The image ends over two more reads.
+        for (begun, rest) in [
+            (b"\x1b]2;a ti".as_slice(), [b"tle\x07".as_slice(), b""]),
+            (b"\x1bP+q54", [b"63\x1b\\", b""]),
+            (b"\xe2\x94", [b"\x80", b""]),
+            (
+                b"\x1b_Ga=t,f=24,s=2,v=2,i=7;AAAA",
+                [b"AAAA", b"AAAAAAAA\x1b\\"],
+            ),
+        ] {
+            let (pane, tx) = pane_a_shrink_leaves_blank();
+            let pane_id = PaneId::from_raw(1);
+
+            pane.process_pty_bytes(pane_id, 0, begun, &tx);
+            pane.resize(3, 40, 8, 16);
+            for bytes in rest {
+                pane.process_pty_bytes(pane_id, 0, bytes, &tx);
+            }
+            pane.process_pty_bytes(pane_id, 0, b" done", &tx);
+
+            let text = pane.detection_text();
+            assert!(text.contains("photo.png"), "{begun:?}: {text:?}");
+            assert!(text.contains("done"), "{begun:?}: {text:?}");
+            for leaked in ["tle", "63", "AAAA", "\u{fffd}"] {
+                assert!(!text.contains(leaked), "{begun:?}: {text:?}");
+            }
         }
     }
 

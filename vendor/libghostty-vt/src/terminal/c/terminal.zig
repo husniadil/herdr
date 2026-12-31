@@ -870,6 +870,19 @@ pub fn vt_write(
     wrapper.stream.nextSlice(ptr[0..len]);
 }
 
+/// Write through a parser of its own, so a sequence the persistent stream is
+/// in the middle of goes on unchanged.
+pub fn vt_write_isolated(
+    terminal_: Terminal,
+    ptr: [*]const u8,
+    len: usize,
+) callconv(lib.calling_conv) void {
+    const wrapper = terminal_ orelse return;
+    var stream = wrapper.terminal.vtStream();
+    defer stream.deinit();
+    stream.nextSlice(ptr[0..len]);
+}
+
 pub fn vt_write_until_ground(
     terminal_: Terminal,
     ptr_: ?[*]const u8,
