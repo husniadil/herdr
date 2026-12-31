@@ -6765,6 +6765,50 @@ mod tests {
     }
 
     #[test]
+    fn host_theme_update_leaves_a_sequence_in_progress_whole() {
+        let color = |r| crate::terminal_theme::RgbColor {
+            r,
+            g: 0x2b,
+            b: 0x36,
+        };
+        // A kitty image upload, a title and a device query, each cut where a
+        // read of the PTY may end.
+        for (begun, rest) in [
+            (
+                b"\x1b_Ga=t,f=100,i=1,m=1;iVBORw0KGgo".as_slice(),
+                b"AAAANSUhEUgAAAAE\x1b\\".as_slice(),
+            ),
+            (b"\x1b]2;a ti", b"tle\x07"),
+            (b"\x1bP+q54", b"63\x1b\\"),
+        ] {
+            let (tx, _rx) = mpsc::channel(4);
+            let terminal = crate::ghostty::Terminal::new(40, 5, 0).unwrap();
+            let pane = GhosttyPaneTerminal::new(terminal, tx.clone()).unwrap();
+            let pane_id = PaneId::from_raw(1);
+
+            pane.process_pty_bytes(pane_id, 0, &[b"> prompt".as_slice(), begun].concat(), &tx);
+            pane.apply_host_terminal_theme(crate::terminal_theme::TerminalTheme {
+                foreground: Some(color(0xee)),
+                background: Some(color(0x11)),
+                ..Default::default()
+            });
+            pane.process_pty_bytes(pane_id, 0, &[rest, b" done".as_slice()].concat(), &tx);
+
+            assert_eq!(pane.visible_text().trim_end(), "> prompt done", "{begun:?}");
+            let mut core = pane.core.lock().unwrap();
+            let GhosttyPaneCore {
+                terminal,
+                render_state,
+                ..
+            } = &mut *core;
+            render_state.update(terminal).unwrap();
+            let colors = render_state.colors().unwrap();
+            assert_eq!(terminal_theme_color(colors.foreground), color(0xee));
+            assert_eq!(terminal_theme_color(colors.background), color(0x11));
+        }
+    }
+
+    #[test]
     fn host_theme_update_preserves_child_default_color_override() {
         let (tx, mut rx) = mpsc::channel(4);
         let terminal = crate::ghostty::Terminal::new(20, 5, 0).unwrap();
