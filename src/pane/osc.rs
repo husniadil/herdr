@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::layout::PaneId;
 
